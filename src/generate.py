@@ -1,0 +1,69 @@
+"""生成龙虎榜分析报告：依据抓取数据(含三日趋势) + 模板，调用模型生成 analyz_lhb.txt。"""
+import os
+import re
+
+import agnes
+import config
+import date_utils
+
+
+def _read_template() -> str:
+    with open(config.EXAMPLE_TEMPLATE, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def run(date8: str, llm_input_text: str, out_dir: str = None) -> str:
+    out_dir = out_dir or config.WORK_DIR
+    os.makedirs(out_dir, exist_ok=True)
+    template = _read_template()
+    cn_date = date_utils.cn_date_from_8(date8)
+
+    system = (
+        "你是专业的 A 股龙虎榜分析助手。请严格依据提供的龙虎榜数据（含当日及前三交易日趋势素材），"
+        "撰写一份结构化分析报告，覆盖以下板块：\n"
+        "1. 龙虎榜整体概况（市场情绪、资金结构、主要战场）。\n"
+        "2. 净买入/卖出前十（当日榜）：列出序号、股票名称、净买入额、涨跌幅、异动原因，并做简要分析。\n"
+        "3. 机构动向及活跃度：机构净买入/净卖出前十，进攻型配置与逆势布局特征。\n"
+        "4. 游资与知名席位动向及活跃度：活跃席位、协同作战、游资卖出案例。\n"
+        "5. 资金共振方向：科技/农业/次新股等，代表个股与共振表现。\n"
+        "6. 三日趋势对比：基于提供的多日素材，对比市场情绪、机构动向、游资动向、主要热点的演变。\n"
+        "7. 异动原因统计分类。\n"
+        "8. 龙虎榜总结与操作建议。\n"
+        "输出中不出现文件名；严格参照模板示例的版式与风格，仅参考版式，不要照搬其日期与内容。"
+    )
+    user = f"""# 任务
+依据下方「龙虎榜数据（含三日趋势素材）」，严格按照「模板示例」的版式，撰写 {cn_date} 的龙虎榜数据分析报告。
+
+# 标题日期硬性要求（最重要）
+- 首行标题必须为「{cn_date} 龙虎榜数据分析报告」，日期严禁使用其它任何日期。
+- 若提供了多日素材，三日趋势对比段须覆盖素材中最早的日期至 {cn_date}。
+
+# 模板示例（严格参照其结构与风格，仅参考版式，不要照搬其日期与内容）
+{template}
+
+# 龙虎榜数据（含三日趋势素材）
+{llm_input_text}
+
+请直接输出完整分析正文（必须以「{cn_date} 龙虎榜数据分析报告」作为首行标题）。"""
+
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+    text = agnes.agnes_chat(messages, temperature=0.3, max_tokens=12000, retries=3)
+
+    # 强制规范化标题日期为运行日
+    text = re.sub(r"\d{1,2}月\d{1,2}日\s*龙虎榜数据分析报告",
+                  f"{cn_date} 龙虎榜数据分析报告", text)
+
+    out_path = os.path.join(out_dir, f"{date8}_analyz_lhb.txt")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(f"[GEN] 龙虎榜分析已生成: {out_path} ({len(text)} 字符)")
+    return out_path
+
+
+if __name__ == "__main__":
+    d = date_utils.date8()
+    # 本地快速预览（不调用模型）：仅打印数据占位
+    print("generate.run 需配合 lhb_fetch.build_llm_input 使用")

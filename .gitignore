@@ -1,0 +1,7 @@
+# 本地密钥与产物
+secrets.local.json
+scripts/secrets.local.json
+lhb/
+__pycache__/
+*.pyc
+*.xlsx
