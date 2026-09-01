@@ -16,7 +16,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 四标题轮询最长 90 分钟，加上依赖安装/解析/上传，整体放宽到 100 分钟
+    timeout-minutes: 100
     env:
       TZ: Asia/Shanghai
       AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}

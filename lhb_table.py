@@ -174,9 +174,10 @@ def _headers_ready(html):
         return False
 
 
-def fetch_longhu_page_until_ready(date_str=None, max_retries=30, interval=20):
+def fetch_longhu_page_until_ready(date_str=None, max_retries=270, interval=20):
     """轮询抓取龙虎榜页面，直到四个市场分区标题（深市/沪市/科创板/京市）全部出现。
 
+    默认 270 次 × 20s = 5400s ≈ 90 分钟，覆盖开盘后当日榜单异步拼装的长尾窗口。
     返回完整 HTML 字符串；超过最大重试次数仍未就绪则返回 None。
     """
     for attempt in range(1, max_retries + 1):
