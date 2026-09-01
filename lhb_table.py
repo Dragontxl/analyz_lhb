@@ -142,22 +142,23 @@ def fetch_longhu_page(date_str=None):
         return None
 
 
-# ==================== 四标题就绪轮询（增强）====================
+# ==================== 分区标题就绪轮询（增强）====================
 # 龙虎榜页面由同花顺后端分区块异步拼装，开盘后不久（尤其 16:30 当日榜单刚定稿时）
-# 首次请求常只返回部分区块。以下四个市场分区标题全部出现，才视为页面加载完整。
-REQUIRED_MARKET_TITLES = ["深市", "沪市", "科创板", "京市"]
+# 首次请求常只返回部分区块。以下必备市场分区标题全部出现，才视为页面加载完整。
+# 注：科创板当日可能无股票触发上榜条件（区块不渲染），故列为可选区块，缺失不阻塞。
+REQUIRED_MARKET_TITLES = ["深市", "沪市", "京市"]
+OPTIONAL_MARKET_TITLES = ["科创板"]
 
-# 用于精确子串匹配的四个标题原始 HTML（同花顺当前结构）
+# 用于精确子串匹配的必备标题原始 HTML（同花顺当前结构）
 REQUIRED_HEADER_SNIPPETS = [
     '<th rowspan="4"><h3>深市</h3></th>',
     '<th rowspan="3"><h3>沪市</h3></th>',
-    '<th rowspan="1"><h3>科创板</h3></th>',
     '<th rowspan="1"><h3>京市</h3></th>',
 ]
 
 
 def _headers_ready(html):
-    """判断页面四个市场分区标题是否全部就绪。
+    """判断页面必备市场分区标题（深市/沪市/京市）是否全部就绪。
 
     先用精确子串匹配；若因属性书写差异未命中，再用 BeautifulSoup 解析所有 <h3>
     文本集合兜底（忽略 rowspan 数值与属性顺序差异）。
@@ -175,17 +176,26 @@ def _headers_ready(html):
 
 
 def fetch_longhu_page_until_ready(date_str=None, max_retries=270, interval=20):
-    """轮询抓取龙虎榜页面，直到四个市场分区标题（深市/沪市/科创板/京市）全部出现。
+    """轮询抓取龙虎榜页面，直到必备分区标题（深市/沪市/京市）全部出现。
 
+    科创板为可选区块：当日无股票触发上榜条件时页面不渲染该区块，缺失不阻塞。
     默认 270 次 × 20s = 5400s ≈ 90 分钟，覆盖开盘后当日榜单异步拼装的长尾窗口。
     返回完整 HTML 字符串；超过最大重试次数仍未就绪则返回 None。
     """
     for attempt in range(1, max_retries + 1):
         html = fetch_longhu_page(date_str)
         if _headers_ready(html):
-            print(f"✅ 第 {attempt} 次抓取：四个分区标题全部就绪，开始解析")
+            print(f"✅ 第 {attempt} 次抓取：必备分区标题（深市/沪市/京市）全部就绪，开始解析")
+            try:
+                soup = BeautifulSoup(html, "html.parser")
+                titles = {h3.get_text(strip=True) for h3 in soup.find_all("h3")}
+            except Exception:
+                titles = set()
+            missing = [t for t in OPTIONAL_MARKET_TITLES if t not in titles]
+            if missing:
+                print(f"⚠️ 可选区块缺失: {'、'.join(missing)}（当日可能无对应板块龙虎榜），按现有区块继续")
             return html
-        print(f"⏳ 第 {attempt}/{max_retries} 次：四标题未全部就绪，{interval}s 后重试")
+        print(f"⏳ 第 {attempt}/{max_retries} 次：必备标题未全部就绪，{interval}s 后重试")
         time.sleep(interval)
     print("❌ 超过最大重试次数，龙虎榜页面仍未完整加载")
     return None

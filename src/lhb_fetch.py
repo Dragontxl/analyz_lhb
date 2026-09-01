@@ -1,7 +1,7 @@
-"""龙虎榜抓取与数据处理：封装 lhb_table.py 的抓取(轮询四标题)+解析+导出+三日趋势组装。
+"""龙虎榜抓取与数据处理：封装 lhb_table.py 的抓取(轮询分区标题)+解析+导出+三日趋势组装。
 
 设计要点（对应需求 2 的细化）：
-- 抓取层调用 lhb_table.fetch_longhu_page_until_ready，确保深市/沪市/科创板/京市四标题齐备。
+- 抓取层调用 lhb_table.fetch_longhu_page_until_ready，确保深市/沪市/京市三必备标题齐备（科创板可选）。
 - 当日过程文件统一落盘到 lhb/<YYYYMMDD>/，并上传 R2 的 lhb/raw/<YYYYMMDD>/。
 - 三日趋势对比：从 R2 下载运行日之前最近 2 个交易日的 lhb_table.xlsx，与本日合并喂给模型。
 """
@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 import date_utils
 import r2_client
+import alert
 import lhb_table
 
 
@@ -28,6 +29,13 @@ def fetch_and_parse(date8):
         return None, None, None
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
+    titles = {h3.get_text(strip=True) for h3 in soup.find_all("h3")}
+    if "科创板" not in titles:
+        alert.send_source_alert(
+            "科创板龙虎榜区块缺失",
+            "页面仅含 深市/沪市/京市 区块，当日可能无科创板龙虎榜（无股票触发上榜条件或数据未发布）；已按现有区块继续生成。",
+            date8,
+        )
     main_data = lhb_table.parse_main_table(soup)
     if not main_data:
         return None, None, html
