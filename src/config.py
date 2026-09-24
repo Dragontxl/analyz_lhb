@@ -40,3 +40,6 @@ WORK_DIR = os.path.join(REPO_ROOT, "lhb")
 
 # 调试开关：跳过「东方财富早餐存在性」校验，强制跑全流程（仅用于手动验证）
 FORCE_RUN = _env("FORCE_RUN", "false").lower() in ("1", "true", "yes", "on")
+
+# ---------- 企业微信 webhook ----------
+WECOM_WEBHOOK_URL = _env("WECOM_WEBHOOK_URL")

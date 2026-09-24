@@ -10,6 +10,24 @@ import lhb_fetch
 import generate
 import r2_client
 import alert
+import wecom
+
+
+def _wecom_success(cn_date_val: str, r2_key: str) -> None:
+    """成功推送：运行摘要 + R2 预签名链接。"""
+    lines = [
+        f"✅ 龙虎榜分析已生成 · {cn_date_val}",
+        f"[查看分析报告]({r2_client.presigned_url(r2_key) if hasattr(r2_client, 'presigned_url') else ''})",
+    ]
+    wecom.send("\n".join(lines))
+
+
+def _wecom_failure(cn_date_val: str, err: str) -> None:
+    """失败推送。"""
+    wecom.send(
+        f"❌ 龙虎榜分析生成失败 · {cn_date_val}\n"
+        f"错误: {err[:200]}"
+    )
 
 
 def main():
@@ -59,6 +77,8 @@ def main():
     r2_client.upload_file(json_path, f"{config.LHB_RAW_PREFIX}{date8_val}/lhb_data.json")
 
     print(f"==== 完成：{out_path} ====")
+    r2_key = f"{config.LHB_PREFIX}{date8_val}_analyz_lhb.txt"
+    _wecom_success(cn_date_val, r2_key)
     return 0
 
 
@@ -68,4 +88,5 @@ if __name__ == "__main__":
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         alert.send_fatal_alert(str(e), date_utils.date8())
+        _wecom_failure(date_utils.cn_date(), str(e))
         sys.exit(1)

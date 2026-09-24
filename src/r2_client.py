@@ -41,3 +41,14 @@ def list_objects(prefix: str) -> list:
         for obj in page.get("Contents", []):
             keys.append(obj["Key"])
     return keys
+
+
+def presigned_url(key: str, expires_in: int = 3600) -> str:
+    """生成 R2 对象的预签名 URL（用于企业微信消息中提供链接）。"""
+    client = get_client()
+    url = client.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": config.R2_BUCKET_NAME, "Key": key},
+        ExpiresIn=expires_in,
+    )
+    return url
