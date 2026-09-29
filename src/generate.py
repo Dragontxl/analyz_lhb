@@ -29,7 +29,10 @@ def run(date8: str, llm_input_text: str, out_dir: str = None) -> str:
         "6. 三日趋势对比：基于提供的多日素材，对比市场情绪、机构动向、游资动向、主要热点的演变。\n"
         "7. 异动原因统计分类。\n"
         "8. 龙虎榜总结与操作建议。\n"
-        "输出中不出现文件名；严格参照模板示例的版式与风格，仅参考版式，不要照搬其日期与内容。"
+        "输出中不出现文件名；严格参照模板示例的版式与风格，仅参考版式，不要照搬其日期与内容。\n"
+        "严禁任何客套/寒暄开场白（如「好的，我们来根据您提供的数据，进行深入分析。」「以下是分析结果：」"
+        "「根据您的数据，我们……」「首先，感谢您……」等）。正文必须直接以「日期 龙虎榜数据分析报告」标题开头，"
+        "标题之前不允许出现任何文字。"
     )
     user = f"""# 任务
 依据下方「龙虎榜数据（含三日趋势素材）」，严格按照「模板示例」的版式，撰写 {cn_date} 的龙虎榜数据分析报告。
@@ -44,7 +47,8 @@ def run(date8: str, llm_input_text: str, out_dir: str = None) -> str:
 # 龙虎榜数据（含三日趋势素材）
 {llm_input_text}
 
-请直接输出完整分析正文（必须以「{cn_date} 龙虎榜数据分析报告」作为首行标题）。"""
+请直接输出完整分析正文（必须以「{cn_date} 龙虎榜数据分析报告」作为首行标题），
+不要有任何「好的/我们根据您/以下是/接下来」之类的客套开场白，标题之前不允许出现任何内容。"""
 
     messages = [
         {"role": "system", "content": system},
@@ -55,6 +59,24 @@ def run(date8: str, llm_input_text: str, out_dir: str = None) -> str:
     # 强制规范化标题日期为运行日
     text = re.sub(r"\d{1,2}月\d{1,2}日\s*龙虎榜数据分析报告",
                   f"{cn_date} 龙虎榜数据分析报告", text)
+
+    # 兜底清理：剔除标题之前的任何客套/寒暄开场白及空行，确保正文以标题开头
+    lines = text.splitlines()
+    keep_from = 0
+    for i, line in enumerate(lines):
+        if "龙虎榜数据分析报告" in line:
+            keep_from = i
+            break
+    lines = lines[keep_from:]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+
+    # 兜底清理：全文移除零散的客套/寒暄句（如「好的，我们来根据您提供的…进行深入分析。」）
+    lines = [ln for ln in lines
+             if not re.match(r"\s*(好的|您好|感谢您的|以下是|接下来|首先，感谢您)[^。\n]{0,40}(分析|报告|数据)", ln)]
+    lines = [ln for ln in lines
+             if not re.search(r"好的[，,].{0,30}(龙虎榜|数据).{0,20}(深入分析|分析)", ln)]
+    text = "\n".join(lines)
 
     out_path = os.path.join(out_dir, f"{date8}_analyz_lhb.txt")
     with open(out_path, "w", encoding="utf-8") as f:
