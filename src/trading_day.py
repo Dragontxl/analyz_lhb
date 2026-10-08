@@ -21,13 +21,13 @@ HEADERS = {
 
 _EASTMONEY_BREAKFAST_API = (
     "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns"
-    "?client=web&biz=web_news_col&column=344&order=1&needInteractData=0"
+    "?client=web&biz=web_news_col&column=1207&order=1&needInteractData=0"
     "&page_index={page_index}&page_size={page_size}&req_trace={trace}&"
     "fields=code,showTime,title,mediaName,summary,image,url,uniqueUrl,Np_dst"
     "&types=1,20&callback=_emcb"
 )
 _EASTMONEY_BREAKFAST_HEADERS = dict(HEADERS)
-_EASTMONEY_BREAKFAST_HEADERS.update({"Referer": "https://finance.eastmoney.com/a/ccjdd.html"})
+_EASTMONEY_BREAKFAST_HEADERS.update({"Referer": "https://stock.eastmoney.com/a/czpnc.html"})
 
 PAGE_SIZE = 150  # 盘后扩大到 150 条，避免盘中新闻淹没当日早餐链接
 MAX_PAGES = 3    # 仍取不到时最多再翻 2 页兜底
