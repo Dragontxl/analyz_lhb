@@ -437,55 +437,53 @@ def parse_detail_blocks(soup, main_data):
     return detail_data
 
 
+def amount_to_wan(val_str):
+    """将「x.xx亿元 / x.xx万元 / 纯数字」统一解析为「万元」数值。"""
+    if val_str is None:
+        return 0.0
+    s = str(val_str).replace(',', '').strip()
+    if not s:
+        return 0.0
+    match = re.search(r'[-+]?\d*\.?\d+', s)
+    if not match:
+        return 0.0
+    num = float(match.group())
+    return num * 10000 if '亿' in s else num
+
+
 def calculate_net_buy_top10_sheet(main_data, detail_data):
-    """计算净买入额前10（仅当日榜）"""
+    """计算净买入额前10（仅当日榜，且仅净买入额为正）"""
     stocks = []
 
     for code, info in main_data.items():
         # 只统计当日榜
-        if info.get('榜单类型') == '当日榜':
-            net_val_str = info['净买入额']
+        if info.get('榜单类型') != '当日榜':
+            continue
 
-            # 获取详细数据中的成交额
-            detail_info = detail_data.get(code, {})
-            turnover = detail_info.get('成交额', '')
+        net_val_str = info['净买入额']
+        net_wan = amount_to_wan(net_val_str)
+        # 净买入榜只保留净额为正的股票，避免负净额股票混入
+        if net_wan <= 0:
+            continue
 
-            stocks.append({
-                '股票代码': code,
-                '股票名称': info['股票名称'],
-                '现价': info['现价'],
-                '涨跌幅(%)': info['涨跌幅(%)'],
-                '成交额': turnover,
-                '净买入额': format_amount_smart(net_val_str)
-            })
+        # 获取详细数据中的成交额
+        detail_info = detail_data.get(code, {})
+        stocks.append({
+            '股票代码': code,
+            '股票名称': info['股票名称'],
+            '现价': info['现价'],
+            '涨跌幅(%)': info['涨跌幅(%)'],
+            '成交额': detail_info.get('成交额', ''),
+            '净买入额': format_amount_smart(net_val_str),
+            '_net': net_wan,
+        })
 
     if not stocks:
-        print("⚠️ 没有找到当日榜数据")
+        print("⚠️ 没有找到净买入的当日榜数据")
         return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净买入额'])
 
-    # 排序函数：将金额转换为数值进行比较
-    def parse_to_wan(val_str):
-        if not val_str:
-            return 0
-        try:
-            s = str(val_str).replace(',', '').strip()
-            # 提取数字
-            match = re.search(r'[-+]?\d*\.?\d+', s)
-            if not match:
-                return 0
-
-            num = float(match.group())
-            if '亿元' in s:
-                return num * 10000
-            elif '万元' in s:
-                return num
-            else:
-                return num
-        except:
-            return 0
-
-    # 按净买入额排序（降序）
-    stocks.sort(key=lambda x: parse_to_wan(x['净买入额']), reverse=True)
+    # 按净买入额降序
+    stocks.sort(key=lambda x: x['_net'], reverse=True)
 
     # 取前10
     top10 = stocks[:10]
@@ -493,6 +491,7 @@ def calculate_net_buy_top10_sheet(main_data, detail_data):
     # 添加序号
     for i, row in enumerate(top10, 1):
         row['序号'] = i
+        row.pop('_net', None)
 
     # 创建DataFrame
     df = pd.DataFrame(top10)
@@ -502,6 +501,57 @@ def calculate_net_buy_top10_sheet(main_data, detail_data):
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📈 净买入额前10计算完成，共 {len(top10)} 条数据")
+    return df[available_columns]
+
+
+def calculate_net_sell_top10_sheet(main_data, detail_data):
+    """计算净卖出额前10（仅当日榜，且仅净买入额为负；净卖出额取绝对值）"""
+    stocks = []
+
+    for code, info in main_data.items():
+        # 只统计当日榜
+        if info.get('榜单类型') != '当日榜':
+            continue
+
+        net_wan = amount_to_wan(info['净买入额'])
+        # 净卖出榜只保留净额为负的股票
+        if net_wan >= 0:
+            continue
+
+        detail_info = detail_data.get(code, {})
+        stocks.append({
+            '股票代码': code,
+            '股票名称': info['股票名称'],
+            '现价': info['现价'],
+            '涨跌幅(%)': info['涨跌幅(%)'],
+            '成交额': detail_info.get('成交额', ''),
+            '净卖出额': format_amount_smart(f"{-net_wan}万"),
+            '_net': net_wan,
+        })
+
+    if not stocks:
+        print("⚠️ 没有找到净卖出的当日榜数据")
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净卖出额'])
+
+    # 净买入额升序 = 净卖出额降序（最负在前）
+    stocks.sort(key=lambda x: x['_net'])
+
+    # 取前10
+    top10 = stocks[:10]
+
+    # 添加序号
+    for i, row in enumerate(top10, 1):
+        row['序号'] = i
+        row.pop('_net', None)
+
+    # 创建DataFrame
+    df = pd.DataFrame(top10)
+
+    # 选择需要的列
+    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净卖出额']
+    available_columns = [col for col in result_columns if col in df.columns]
+
+    print(f"📉 净卖出额前10计算完成，共 {len(top10)} 条数据")
     return df[available_columns]
 
 
@@ -534,7 +584,7 @@ def calculate_institutional_net_buy_top10_sheet(main_data, detail_data):
                     except Exception as e:
                         continue
 
-        if total_net != 0:
+        if total_net > 0:
             stock_institutional_net[code] = total_net
 
     # 构建结果列表
@@ -599,6 +649,78 @@ def calculate_institutional_net_buy_top10_sheet(main_data, detail_data):
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📊 机构席位净买入前10计算完成，共 {len(top10)} 条数据")
+    return df[available_columns]
+
+
+def calculate_institutional_net_sell_top10_sheet(main_data, detail_data):
+    """计算机构席位净卖出前10（仅当日榜，按股票汇总，且仅机构净额为负）"""
+    stock_institutional_net = {}
+
+    for code, detail in detail_data.items():
+        # 只统计当日榜
+        if detail.get('榜单类型') != '当日榜':
+            continue
+
+        total_net = 0.0
+        seen_combinations = set()  # 用于去重
+
+        all_brokers = detail.get('买入营业部', []) + detail.get('卖出营业部', [])
+
+        for broker in all_brokers:
+            if broker['营业部名称'] == '机构专用':
+                key = (broker['买入额/万'], broker['卖出额/万'])
+                if key not in seen_combinations:
+                    seen_combinations.add(key)
+                    try:
+                        net_str = broker['净额/万'].replace(',', '').strip()
+                        net_val = float(net_str) if net_str else 0
+                        total_net += net_val
+                    except Exception:
+                        continue
+
+        if total_net < 0:
+            stock_institutional_net[code] = total_net
+
+    # 构建结果列表
+    result = []
+    for code, net_val in stock_institutional_net.items():
+        if code in main_data and main_data[code].get('榜单类型') == '当日榜':
+            info = main_data[code]
+            detail_info = detail_data.get(code, {})
+
+            result.append({
+                '股票代码': code,
+                '股票名称': info['股票名称'],
+                '现价': info['现价'],
+                '涨跌幅(%)': info['涨跌幅(%)'],
+                '成交额': detail_info.get('成交额', ''),
+                '机构净卖出额': format_amount_smart(f"{-net_val}万"),
+                '_net': net_val,
+            })
+
+    if not result:
+        print("⚠️ 没有找到机构席位净卖出数据")
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净卖出额'])
+
+    # 净额升序 = 净卖出额降序（最负在前）
+    result.sort(key=lambda x: x['_net'])
+
+    # 取前10
+    top10 = result[:10]
+
+    # 添加序号
+    for i, row in enumerate(top10, 1):
+        row['序号'] = i
+        row.pop('_net', None)
+
+    # 创建DataFrame
+    df = pd.DataFrame(top10)
+
+    # 选择需要的列
+    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净卖出额']
+    available_columns = [col for col in result_columns if col in df.columns]
+
+    print(f"📊 机构席位净卖出前10计算完成，共 {len(top10)} 条数据")
     return df[available_columns]
 
 
@@ -734,9 +856,11 @@ def merge_and_export_to_excel(main_data, detail_data, filename='lhb_table.xlsx')
 
     df_brokers = pd.DataFrame(broker_records)
 
-    # 3. 排名表（仅当日榜）
+    # 3. 排名表（仅当日榜；净买入/净卖出按净额正负互斥）
     df_net_buy_top10 = calculate_net_buy_top10_sheet(main_data, detail_data)
+    df_net_sell_top10 = calculate_net_sell_top10_sheet(main_data, detail_data)
     df_institutional_top10 = calculate_institutional_net_buy_top10_sheet(main_data, detail_data)
+    df_institutional_sell_top10 = calculate_institutional_net_sell_top10_sheet(main_data, detail_data)
 
     # 4. 写入Excel
     try:
@@ -756,9 +880,17 @@ def merge_and_export_to_excel(main_data, detail_data, filename='lhb_table.xlsx')
                 df_net_buy_top10.to_excel(writer, sheet_name='净买入额前10', index=False)
                 print(f"  ✓ 净买入额前10: {len(df_net_buy_top10)} 行")
 
+            if not df_net_sell_top10.empty:
+                df_net_sell_top10.to_excel(writer, sheet_name='净卖出额前10', index=False)
+                print(f"  ✓ 净卖出额前10: {len(df_net_sell_top10)} 行")
+
             if not df_institutional_top10.empty:
                 df_institutional_top10.to_excel(writer, sheet_name='机构席位净买入前10', index=False)
                 print(f"  ✓ 机构席位净买入前10: {len(df_institutional_top10)} 行")
+
+            if not df_institutional_sell_top10.empty:
+                df_institutional_sell_top10.to_excel(writer, sheet_name='机构席位净卖出前10', index=False)
+                print(f"  ✓ 机构席位净卖出前10: {len(df_institutional_sell_top10)} 行")
 
             # 调整列宽
             for sheet_name in writer.sheets:

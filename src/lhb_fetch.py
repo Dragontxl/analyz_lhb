@@ -128,7 +128,7 @@ def read_day_sheets(xlsx_path):
     """读取 xlsx 的三个关键 sheet，返回 dict: {net_buy, institutional, summary}。"""
     import pandas as pd
     out = {}
-    for sheet in ("净买入额前10", "机构席位净买入前10", "汇总表"):
+    for sheet in ("净买入额前10", "净卖出额前10", "机构席位净买入前10", "机构席位净卖出前10", "汇总表"):
         try:
             out[sheet] = pd.read_excel(xlsx_path, sheet_name=sheet)
         except Exception:
@@ -171,14 +171,18 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
         num = float(m.group())
         return num * 10000 if "亿" in s else num
 
-    # 当日净买入前10
-    stocks = []
-    for code, info in main_data.items():
-        if info.get("榜单类型") == "当日榜":
-            stocks.append((code, info))
-    stocks.sort(key=lambda x: parse_wan(x[1]["净买入额"]), reverse=True)
+    # 当日榜：净买入前10（仅净额>0）与净卖出前10（仅净额<0，取绝对值）
+    day_stocks = [(code, info) for code, info in main_data.items()
+                  if info.get("榜单类型") == "当日榜"]
+
+    def _fmt_wan(wan):
+        """把万元数值格式化为「亿元/万元」字符串。"""
+        return f"{wan / 10000:.2f}亿元" if abs(wan) >= 10000 else f"{wan:.2f}万元"
+
+    buy_stocks = [x for x in day_stocks if parse_wan(x[1]["净买入额"]) > 0]
+    buy_stocks.sort(key=lambda x: parse_wan(x[1]["净买入额"]), reverse=True)
     today_net = []
-    for code, info in stocks[:10]:
+    for code, info in buy_stocks[:10]:
         det = detail_data.get(code, {})
         today_net.append({
             "序号": len(today_net) + 1,
@@ -189,7 +193,24 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
             "成交额": det.get("成交额", ""),
             "净买入额": info["净买入额"],
         })
-    # 当日机构前10
+
+    sell_stocks = [x for x in day_stocks if parse_wan(x[1]["净买入额"]) < 0]
+    sell_stocks.sort(key=lambda x: parse_wan(x[1]["净买入额"]))  # 最负在前
+    today_sell = []
+    for code, info in sell_stocks[:10]:
+        det = detail_data.get(code, {})
+        net_wan = parse_wan(info["净买入额"])
+        today_sell.append({
+            "序号": len(today_sell) + 1,
+            "股票代码": code,
+            "股票名称": info["股票名称"],
+            "现价": info["现价"],
+            "涨跌幅(%)": info["涨跌幅(%)"],
+            "成交额": det.get("成交额", ""),
+            "净卖出额": _fmt_wan(-net_wan),
+        })
+
+    # 当日机构前10：净买入（净额>0）与净卖出（净额<0）
     inst_net = defaultdict(float)
     for code, det in detail_data.items():
         if det.get("榜单类型") != "当日榜":
@@ -200,25 +221,35 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
                     inst_net[code] += float(str(b["净额/万"]).replace(",", "").strip() or 0)
                 except Exception:
                     pass
-    inst_rows = []
-    for code, net in inst_net.items():
-        if net != 0 and code in main_data:
-            info = main_data[code]
-            inst_rows.append({
-                "序号": 0,
-                "股票代码": code,
-                "股票名称": info["股票名称"],
-                "现价": info["现价"],
-                "涨跌幅(%)": info["涨跌幅(%)"],
-                "成交额": detail_data.get(code, {}).get("成交额", ""),
-                "机构净额": f"{net/10000:.2f}亿元" if abs(net) >= 10000 else f"{net:.2f}万元",
-            })
-    inst_rows.sort(key=lambda x: parse_wan(x["机构净额"]), reverse=True)
-    for i, r in enumerate(inst_rows[:10], 1):
+
+    def _inst_row(code, net, field):
+        info = main_data[code]
+        return {
+            "序号": 0,
+            "股票代码": code,
+            "股票名称": info["股票名称"],
+            "现价": info["现价"],
+            "涨跌幅(%)": info["涨跌幅(%)"],
+            "成交额": detail_data.get(code, {}).get("成交额", ""),
+            field: _fmt_wan(abs(net)),
+        }
+
+    inst_buy = [(code, net) for code, net in inst_net.items() if net > 0 and code in main_data]
+    inst_buy.sort(key=lambda x: x[1], reverse=True)
+    inst_buy_rows = [_inst_row(code, net, "机构净额") for code, net in inst_buy[:10]]
+    for i, r in enumerate(inst_buy_rows, 1):
+        r["序号"] = i
+
+    inst_sell = [(code, net) for code, net in inst_net.items() if net < 0 and code in main_data]
+    inst_sell.sort(key=lambda x: x[1])  # 最负在前
+    inst_sell_rows = [_inst_row(code, net, "机构净卖出额") for code, net in inst_sell[:10]]
+    for i, r in enumerate(inst_sell_rows, 1):
         r["序号"] = i
 
     parts.append(_df_text(_dicts_to_df(today_net), f"当日 净买入额前10（{cn_date}）"))
-    parts.append(_df_text(_dicts_to_df(inst_rows), f"当日 机构席位净买入前10（{cn_date}）"))
+    parts.append(_df_text(_dicts_to_df(today_sell), f"当日 净卖出额前10（{cn_date}）"))
+    parts.append(_df_text(_dicts_to_df(inst_buy_rows), f"当日 机构席位净买入前10（{cn_date}）"))
+    parts.append(_df_text(_dicts_to_df(inst_sell_rows), f"当日 机构席位净卖出前10（{cn_date}）"))
 
     # 异动原因统计
     reason_counter = defaultdict(int)
@@ -233,7 +264,7 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
 
     # 重点个股营业部明细（当日净买入前5）
     parts.append("【当日 重点个股买卖营业部明细（净买入前5）】")
-    for code, info in stocks[:5]:
+    for code, info in buy_stocks[:5]:
         det = detail_data.get(code, {})
         parts.append(f"◆ {info['股票名称']}({code}) 异动原因：{det.get('异动原因','')}")
         for b in det.get("买入营业部", [])[:5]:
@@ -257,12 +288,15 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
         # 当日
         day_blocks.append((cn_date, {
             "净买入额前10": _dicts_to_df(today_net),
-            "机构席位净买入前10": _dicts_to_df(inst_rows),
+            "净卖出额前10": _dicts_to_df(today_sell),
+            "机构席位净买入前10": _dicts_to_df(inst_buy_rows),
+            "机构席位净卖出前10": _dicts_to_df(inst_sell_rows),
         }))
 
         for cn, sheets in day_blocks:
-            parts.append(_df_text(sheets.get("净买入额前10"), f"{cn} 净买入额前10"))
-            parts.append(_df_text(sheets.get("机构席位净买入前10"), f"{cn} 机构席位净买入前10"))
+            for sheet_name in ("净买入额前10", "净卖出额前10",
+                               "机构席位净买入前10", "机构席位净卖出前10"):
+                parts.append(_df_text(sheets.get(sheet_name), f"{cn} {sheet_name}"))
 
         # 连续多日重复出现的个股（资金持续共振）
         code_days = defaultdict(list)
