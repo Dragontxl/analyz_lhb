@@ -31,6 +31,9 @@ R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 LHB_PREFIX = "lhb/"                       # 龙虎榜产物目录 ashare/lhb/
 LHB_RAW_PREFIX = "lhb/raw/"               # 每日过程文件目录 ashare/lhb/raw/<YYYYMMDD>/
 
+# 异动原因库（板块列来源：V 列「概念关键词1」）
+YD_REASON_URL = _env("YD_REASON_URL", "https://ashare.ldragon.xyz/yd_reason/yd_reason.csv")
+
 # 本地模板路径（相对于仓库根）
 TEMPLATE_DIR = os.path.join(REPO_ROOT, "templates")
 EXAMPLE_TEMPLATE = os.path.join(TEMPLATE_DIR, "example_lhb.txt")

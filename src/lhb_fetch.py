@@ -18,6 +18,7 @@ import date_utils
 import r2_client
 import alert
 import lhb_table
+import board_map
 
 
 # ---------- 抓取 + 解析 ----------
@@ -74,6 +75,7 @@ def save_structured_json(date8, main_data, detail_data):
         records.append({
             "代码": code,
             "名称": info.get("股票名称", ""),
+            "板块": info.get("板块", ""),
             "现价": info.get("现价", ""),
             "涨跌幅": info.get("涨跌幅(%)", ""),
             "成交金额": info.get("成交金额", ""),
@@ -124,15 +126,18 @@ def load_prev_xlsx(date8):
     return date8, local_path
 
 
-def read_day_sheets(xlsx_path):
-    """读取 xlsx 的三个关键 sheet，返回 dict: {net_buy, institutional, summary}。"""
+def read_day_sheets(xlsx_path, board_map_data=None):
+    """读取 xlsx 的关键 sheet；历史日若缺「板块」列则按代码用当前映射补齐。"""
     import pandas as pd
     out = {}
     for sheet in ("净买入额前10", "净卖出额前10", "机构席位净买入前10", "机构席位净卖出前10", "汇总表"):
         try:
-            out[sheet] = pd.read_excel(xlsx_path, sheet_name=sheet)
+            df = pd.read_excel(xlsx_path, sheet_name=sheet)
         except Exception:
-            out[sheet] = pd.DataFrame()
+            df = pd.DataFrame()
+        if board_map_data:
+            df = board_map.enrich_dataframe(df, board_map_data)
+        out[sheet] = df
     return out
 
 
@@ -140,7 +145,7 @@ def read_day_sheets(xlsx_path):
 def _df_text(df, title, max_rows=12):
     if df is None or df.empty:
         return f"【{title}】\n（无数据）\n"
-    lines = [f"【{title}】"]
+    lines = [f"【{title}】", "列：" + " | ".join(str(c) for c in df.columns)]
     for i, (_, row) in enumerate(df.iterrows(), 1):
         cells = [str(row.get(c, "")) for c in df.columns]
         lines.append(f"{i}. " + " | ".join(cells))
@@ -149,13 +154,21 @@ def _df_text(df, title, max_rows=12):
     return "\n".join(lines) + "\n"
 
 
-def build_llm_input(date8, main_data, detail_data, prev_days=None):
+def build_llm_input(date8, main_data, detail_data, prev_days=None, board_map_data=None):
     """组装喂给模型的当日 + 前三日趋势结构化文本。
 
     prev_days: list of (date8, xlsx_path)，按从新到旧排列（最多 2 个历史日）。
+    board_map_data: 股票代码 -> 板块（用于给历史日旧 xlsx 补齐板块列）。
     """
+    board_map_data = board_map_data or {}
     cn_date = date_utils.cn_date_from_8(date8)
     parts = [f"# 运行日：{cn_date}（{date8}）"]
+
+    def _board_of(code, info=None):
+        b = (info or {}).get("板块", "")
+        if not b:
+            b = board_map_data.get(board_map.normalize_code(code), "")
+        return b
 
     # 当日榜单（直接由 main_data/detail_data 计算 top10，复用 lhb_table 的算法）
     from collections import defaultdict
@@ -188,6 +201,7 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
             "序号": len(today_net) + 1,
             "股票代码": code,
             "股票名称": info["股票名称"],
+            "板块": _board_of(code, info),
             "现价": info["现价"],
             "涨跌幅(%)": info["涨跌幅(%)"],
             "成交额": det.get("成交额", ""),
@@ -204,6 +218,7 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
             "序号": len(today_sell) + 1,
             "股票代码": code,
             "股票名称": info["股票名称"],
+            "板块": _board_of(code, info),
             "现价": info["现价"],
             "涨跌幅(%)": info["涨跌幅(%)"],
             "成交额": det.get("成交额", ""),
@@ -228,6 +243,7 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
             "序号": 0,
             "股票代码": code,
             "股票名称": info["股票名称"],
+            "板块": _board_of(code, info),
             "现价": info["现价"],
             "涨跌幅(%)": info["涨跌幅(%)"],
             "成交额": detail_data.get(code, {}).get("成交额", ""),
@@ -262,11 +278,39 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
         for r, c in sorted(reason_counter.items(), key=lambda x: -x[1]):
             parts.append(f"  {r}：{c} 次")
 
+    # 当日板块分布统计（严格按板块列；空板块不做归类）
+    board_stats = defaultdict(lambda: {"count": 0, "net": 0.0, "names": []})
+    blank_board_count = 0
+    for code, info in day_stocks:
+        board = _board_of(code, info).strip()
+        if not board:
+            blank_board_count += 1
+            continue
+        board_stats[board]["count"] += 1
+        board_stats[board]["net"] += parse_wan(info.get("净买入额", ""))
+        board_stats[board]["names"].append(info["股票名称"])
+    if board_stats:
+        parts.append("【当日 板块分布统计（当日榜，按板块列）】")
+        for board, st in sorted(
+            board_stats.items(), key=lambda x: (-x[1]["count"], -x[1]["net"])
+        ):
+            names = "、".join(st["names"][:10])
+            if len(st["names"]) > 10:
+                names += "等"
+            parts.append(
+                f"  {board}：上榜 {st['count']} 只，净买入合计 {_fmt_wan(st['net'])}，代表个股：{names}"
+            )
+        if blank_board_count:
+            parts.append(f"  （板块为空：{blank_board_count} 只，未做板块归类）")
+
     # 重点个股营业部明细（当日净买入前5）
     parts.append("【当日 重点个股买卖营业部明细（净买入前5）】")
     for code, info in buy_stocks[:5]:
         det = detail_data.get(code, {})
-        parts.append(f"◆ {info['股票名称']}({code}) 异动原因：{det.get('异动原因','')}")
+        parts.append(
+            f"◆ {info['股票名称']}({code}) 板块：{_board_of(code, info)} "
+            f"异动原因：{det.get('异动原因','')}"
+        )
         for b in det.get("买入营业部", [])[:5]:
             parts.append(f"    买：{b['营业部名称']} 净额 {b['净额/万']}")
         for b in det.get("卖出营业部", [])[:5]:
@@ -279,7 +323,7 @@ def build_llm_input(date8, main_data, detail_data, prev_days=None):
         # 历史日
         for d8, xlsx in prev_days:
             try:
-                sheets = read_day_sheets(xlsx)
+                sheets = read_day_sheets(xlsx, board_map_data)
             except Exception as e:
                 parts.append(f"（历史日 {d8} 读取失败：{e}）")
                 continue
@@ -326,4 +370,6 @@ if __name__ == "__main__":
     d = date_utils.date8()
     m, det, _ = fetch_and_parse(d)
     if m:
-        print(build_llm_input(d, m, det))
+        bm = board_map.load_board_map()
+        board_map.attach_boards(m, bm)
+        print(build_llm_input(d, m, det, board_map_data=bm))

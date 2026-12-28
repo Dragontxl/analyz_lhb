@@ -7,6 +7,7 @@ import config
 import date_utils
 import trading_day
 import lhb_fetch
+import board_map
 import generate
 import r2_client
 import alert
@@ -49,6 +50,10 @@ def main():
         alert.send_source_alert("龙虎榜页面加载/解析", "页面未就绪或主表为空", date8_val)
         return 1
 
+    # ②.5 附加板块列（yd_reason.csv V列 概念关键词1；缺失留空）
+    board_map_data = board_map.load_board_map()
+    board_map.attach_boards(main_data, board_map_data)
+
     # ③ 导出当日 xlsx/png + 结构化 json（本地 lhb/<YYYYMMDD>/）
     xlsx_path, png_path = lhb_fetch.export_local(date8_val, main_data, detail_data)
     json_path = lhb_fetch.save_structured_json(date8_val, main_data, detail_data)
@@ -65,7 +70,9 @@ def main():
     print(f"[MAIN] 参与三日趋势的交易日: 当日 {date8_val} + 历史 {prev_dates}")
 
     # ⑤ 组装喂给模型的结构化文本
-    llm_input = lhb_fetch.build_llm_input(date8_val, main_data, detail_data, prev_days)
+    llm_input = lhb_fetch.build_llm_input(
+        date8_val, main_data, detail_data, prev_days, board_map_data=board_map_data
+    )
 
     # ⑥ 生成报告
     out_path = generate.run(date8_val, llm_input, out_dir=config.WORK_DIR)

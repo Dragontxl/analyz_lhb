@@ -259,6 +259,7 @@ def parse_main_table(soup):
             main_data[code] = {
                 '股票代码': code,
                 '股票名称': name,
+                '板块': '',
                 '现价': price,
                 '涨跌幅(%)': change_pct,
                 '成交金额': turnover,
@@ -471,6 +472,7 @@ def calculate_net_buy_top10_sheet(main_data, detail_data):
         stocks.append({
             '股票代码': code,
             '股票名称': info['股票名称'],
+            '板块': info.get('板块', ''),
             '现价': info['现价'],
             '涨跌幅(%)': info['涨跌幅(%)'],
             '成交额': detail_info.get('成交额', ''),
@@ -480,7 +482,7 @@ def calculate_net_buy_top10_sheet(main_data, detail_data):
 
     if not stocks:
         print("⚠️ 没有找到净买入的当日榜数据")
-        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净买入额'])
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '净买入额'])
 
     # 按净买入额降序
     stocks.sort(key=lambda x: x['_net'], reverse=True)
@@ -497,7 +499,7 @@ def calculate_net_buy_top10_sheet(main_data, detail_data):
     df = pd.DataFrame(top10)
 
     # 选择需要的列
-    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净买入额']
+    result_columns = ['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '净买入额']
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📈 净买入额前10计算完成，共 {len(top10)} 条数据")
@@ -522,6 +524,7 @@ def calculate_net_sell_top10_sheet(main_data, detail_data):
         stocks.append({
             '股票代码': code,
             '股票名称': info['股票名称'],
+            '板块': info.get('板块', ''),
             '现价': info['现价'],
             '涨跌幅(%)': info['涨跌幅(%)'],
             '成交额': detail_info.get('成交额', ''),
@@ -531,7 +534,7 @@ def calculate_net_sell_top10_sheet(main_data, detail_data):
 
     if not stocks:
         print("⚠️ 没有找到净卖出的当日榜数据")
-        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净卖出额'])
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '净卖出额'])
 
     # 净买入额升序 = 净卖出额降序（最负在前）
     stocks.sort(key=lambda x: x['_net'])
@@ -548,7 +551,7 @@ def calculate_net_sell_top10_sheet(main_data, detail_data):
     df = pd.DataFrame(top10)
 
     # 选择需要的列
-    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '净卖出额']
+    result_columns = ['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '净卖出额']
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📉 净卖出额前10计算完成，共 {len(top10)} 条数据")
@@ -597,6 +600,7 @@ def calculate_institutional_net_buy_top10_sheet(main_data, detail_data):
             result.append({
                 '股票代码': code,
                 '股票名称': info['股票名称'],
+                '板块': info.get('板块', ''),
                 '现价': info['现价'],
                 '涨跌幅(%)': info['涨跌幅(%)'],
                 '成交额': detail_info.get('成交额', ''),
@@ -605,7 +609,7 @@ def calculate_institutional_net_buy_top10_sheet(main_data, detail_data):
 
     if not result:
         print("⚠️ 没有找到机构席位净买入数据")
-        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净额'])
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '机构净额'])
 
     # 排序函数
     def get_net(x):
@@ -645,7 +649,7 @@ def calculate_institutional_net_buy_top10_sheet(main_data, detail_data):
     df = pd.DataFrame(top10)
 
     # 选择需要的列
-    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净额']
+    result_columns = ['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '机构净额']
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📊 机构席位净买入前10计算完成，共 {len(top10)} 条数据")
@@ -691,6 +695,7 @@ def calculate_institutional_net_sell_top10_sheet(main_data, detail_data):
             result.append({
                 '股票代码': code,
                 '股票名称': info['股票名称'],
+                '板块': info.get('板块', ''),
                 '现价': info['现价'],
                 '涨跌幅(%)': info['涨跌幅(%)'],
                 '成交额': detail_info.get('成交额', ''),
@@ -700,7 +705,7 @@ def calculate_institutional_net_sell_top10_sheet(main_data, detail_data):
 
     if not result:
         print("⚠️ 没有找到机构席位净卖出数据")
-        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净卖出额'])
+        return pd.DataFrame(columns=['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '机构净卖出额'])
 
     # 净额升序 = 净卖出额降序（最负在前）
     result.sort(key=lambda x: x['_net'])
@@ -717,7 +722,7 @@ def calculate_institutional_net_sell_top10_sheet(main_data, detail_data):
     df = pd.DataFrame(top10)
 
     # 选择需要的列
-    result_columns = ['序号', '股票代码', '股票名称', '现价', '涨跌幅(%)', '成交额', '机构净卖出额']
+    result_columns = ['序号', '股票代码', '股票名称', '板块', '现价', '涨跌幅(%)', '成交额', '机构净卖出额']
     available_columns = [col for col in result_columns if col in df.columns]
 
     print(f"📊 机构席位净卖出前10计算完成，共 {len(top10)} 条数据")
@@ -940,7 +945,7 @@ def create_ranking_image(df1, df2, image_path='lhb_table.png'):
             print(f"  🎯 图片中将为 {len(duplicate_codes)} 支重复股票标记红色背景: {', '.join(duplicate_codes)}")
 
     # 创建一个更大的图形
-    fig = plt.figure(figsize=(16, 10), facecolor='white')
+    fig = plt.figure(figsize=(18, 10), facecolor='white')
 
     # 设置全局字体大小
     plt.rcParams.update({'font.size': 18})
@@ -966,7 +971,7 @@ def create_ranking_image(df1, df2, image_path='lhb_table.png'):
             colLabels=col_labels,
             cellLoc='center',
             loc='center',
-            colWidths=[0.05, 0.08, 0.16, 0.07, 0.09, 0.18, 0.18]
+            colWidths=[0.05, 0.08, 0.11, 0.10, 0.07, 0.09, 0.16, 0.16]
         )
 
         # 设置表格样式
@@ -1011,7 +1016,7 @@ def create_ranking_image(df1, df2, image_path='lhb_table.png'):
             colLabels=col_labels,
             cellLoc='center',
             loc='center',
-            colWidths=[0.05, 0.08, 0.16, 0.07, 0.09, 0.18, 0.18]
+            colWidths=[0.05, 0.08, 0.11, 0.10, 0.07, 0.09, 0.16, 0.16]
         )
 
         # 设置表格样式
@@ -1050,7 +1055,7 @@ def create_ranking_image(df1, df2, image_path='lhb_table.png'):
     plt.close(fig)
 
     print(f"✅ 排名图片已保存: {image_path}")
-    print(f"   图片尺寸: 1600x1000 像素, DPI: 100")
+    print(f"   图片尺寸: 1800x1000 像素, DPI: 100")
 
 
 def main():
@@ -1080,6 +1085,16 @@ def main():
 
     # 5. 解析详细数据
     detail_data = parse_detail_blocks(soup, main_data)
+
+    # 5.5 附加板块列（V 列概念关键词1；缺失留空）
+    try:
+        src_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+        if src_dir not in sys.path:
+            sys.path.insert(0, src_dir)
+        import board_map as board_map_mod
+        board_map_mod.attach_boards(main_data, board_map_mod.load_board_map())
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ 板块列加载失败（板块留空继续）: {e}")
 
     # 6. 统计榜单类型
     main_3day_count = sum(1 for info in main_data.values() if info.get('榜单类型') == '3日榜')
